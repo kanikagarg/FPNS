@@ -18,6 +18,12 @@ user data) and triggers asynchronous processing of those files to:
    * Track metrics(e.g.,processing time,error rate).
 * Handle large files efficiently (streaming, not full in-memory).
 
+# Add environment variables in .env file or through bash command
+```bash
+export RABBIT_URL=amqp://guest:guest@localhost:5672/
+export DATABASE_URL="sqlite:///./fpns.db"
+```
+
 # Dependency
 - Docker
 
