@@ -10,6 +10,8 @@ from db import engine, init_db
 from models import Job as JobModel, File as FileModel, StudentsRecord
 from enums import JobStatus
 
+from notify import send_email
+
 from dotenv import load_dotenv
 load_dotenv()
 
@@ -79,13 +81,27 @@ async def handle_message(message: aio_pika.IncomingMessage):
                 session.add(job); session.commit()
                 print(f"[worker] job {job_id} failed: file not found")
                 await message.ack()
+                if job.notify_email:
+                    # TODO: validate email format
+                    processing_time = (job.finished_at - job.started_at).total_seconds()
+                    send_email(
+                        to=job.notify_email,
+                        job_msg=f"\n{job.status} : {job.error_message}\n"+
+                        f"Processing time {processing_time:.4f} seconds."
+                    )
                 return
             
             # Validating metadata of the form 
             # fields are all the fields present in the CSV
             # required_fields are the fields that must be extracted from each row
             # {"fields":"enrollment_id,firstname,lastname,phone,address,dob,final_percentage, passing_year", "required_fields": "enrollment_id, firstname, lastname, final_percentage, passing_year"}
-            metadata = json.loads(file.meta)
+            if not file.meta:
+                raise ValueError("File metadata missing")
+            try:
+                metadata = json.loads(file.meta)
+            except Exception as e:
+                raise ValueError(f"File metadata invalid JSON: {e}")
+
             if not metadata or 'fields' not in metadata:
                 raise ValueError("File metadata missing 'fields' information")
             if 'required_fields' not in metadata:
@@ -140,14 +156,23 @@ async def handle_message(message: aio_pika.IncomingMessage):
             job.error_message = None
             job.finished_at = datetime.utcnow()
             session.add(job); session.commit()
-            print(f"[worker] job {job_id} SUCCEEDED (rows={total_rows}, inserted={inserted})")
-            print(f"[worker] rows skipped due to missing required fields: {rows_skipped}")
-            print(f"[worker] error_rate for processed data: {rows_skipped / total_rows*100:.2f}%")
+            print(f"[worker] job {job_id} SUCCEEDED (rows={total_rows}, inserted={inserted} skipped={rows_skipped})")
+            print(f"[worker] error_rate : {rows_skipped / total_rows*100:.2f}%")
             processing_time = (job.finished_at - job.started_at).total_seconds()
             print(f"[worker] job {job_id} processing time {processing_time:.4f} seconds")
             file.table_name = "student_record"
             session.add(file); session.commit()
-            
+            if job.notify_email:
+                # TODO: validate email format
+                send_email(
+                    to=job.notify_email,
+                    job_msg=f"{job.status}: job {job_id} SUCCEEDED (" +
+                    f"rows={total_rows}, inserted={inserted}\nRows skipped " +
+                    f"due to missing required fields: {rows_skipped}\nError "+
+                    "rate for processed data: "+
+                    f"{rows_skipped / total_rows*100:.2f}%\nProcessing time "+
+                    f"{processing_time:.4f} seconds."
+                )
         await message.ack()
     except ValueError as e:
         with Session(engine) as session:

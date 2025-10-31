@@ -22,6 +22,7 @@ user data) and triggers asynchronous processing of those files to:
 ```bash
 export RABBIT_URL=amqp://guest:guest@localhost:5672/
 export DATABASE_URL="sqlite:///./fpns.db"
+export password="<set your google application password here>"
 ```
 
 # Dependency
